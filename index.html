@@ -41,6 +41,7 @@ header p{margin:4px 0 0;color:var(--mute)}
   </div>
   <div class="tools">
     <button id="qrBig" type="button">참석 등록 QR</button>
+    <button id="snd" type="button" aria-pressed="true">소리 켜짐</button>
     <button id="full" type="button">전체 화면</button>
   </div>
   <div id="sync">이 브라우저에 자동 저장됩니다</div>
@@ -58,6 +59,20 @@ header p{margin:4px 0 0;color:var(--mute)}
 .slot.spin{color:var(--mute)}
 .slot.win{background:var(--gold);color:#5c0a1e;border:0;transform:scale(1.03);animation:pop .5s}
 @keyframes pop{0%{transform:scale(.7)}70%{transform:scale(1.1)}100%{transform:scale(1.03)}}
+.slot.spin{color:var(--mute);filter:blur(.5px)}
+.slot.focus{filter:none;color:var(--ink);border:2px solid var(--gold);background:rgba(255,201,77,.12);animation:beat .45s ease-in-out infinite}
+@keyframes beat{50%{transform:scale(1.05)}}
+.slot.win{box-shadow:0 0 0 4px rgba(255,201,77,.35),0 0 40px rgba(255,201,77,.45)}
+#cd{position:fixed;inset:0;display:none;place-items:center;z-index:18;pointer-events:none;background:radial-gradient(circle,rgba(61,7,18,.5),rgba(20,2,6,.88));font:400 clamp(110px,26vw,300px)/1 var(--disp);color:var(--gold);text-shadow:0 0 50px rgba(255,201,77,.6)}
+#cd.on{display:grid}
+#cd.beat{animation:cdz .9s ease-out}
+#cd.go{font-size:clamp(60px,12vw,150px);animation:cdz .7s ease-out}
+@keyframes cdz{0%{transform:scale(2.4);opacity:0}25%{transform:scale(1);opacity:1}100%{transform:scale(.88);opacity:.85}}
+body.drawing .panels,body.drawing footer{opacity:.12;filter:blur(2px);transition:opacity .4s}
+body.drawing .tools,body.drawing #sync,body.drawing .ctrl,body.drawing .hint{opacity:.25;transition:opacity .4s}
+body.drawing .board{animation:glow 1.1s ease-in-out infinite alternate}
+@keyframes glow{from{box-shadow:0 0 0 2px var(--gold),0 0 50px rgba(255,201,77,.3)}to{box-shadow:0 0 0 2px var(--gold),0 0 120px rgba(255,201,77,.6)}}
+#msg{font-size:20px}
 .empty{grid-column:1/-1;text-align:center;color:var(--mute);font-size:18px;padding:40px 10px}
 .empty b{display:block;font:400 clamp(28px,4vw,40px)/1.2 var(--disp);color:var(--ink);margin-bottom:8px}
 .ctrl{display:flex;flex-wrap:wrap;gap:12px;align-items:end;justify-content:center}
@@ -182,6 +197,7 @@ ol.how{margin:8px 0 0;padding-left:20px;font-size:14px;color:var(--mute)}
     <div class="row" style="justify-content:center"><button id="cfNo" type="button">취소</button><button id="cfYes" class="danger" type="button">초기화</button></div>
   </div>
 </div>
+<div id="cd" aria-hidden="true"></div>
 <canvas id="fx"></canvas>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
@@ -317,52 +333,113 @@ function showQr(){
   if(!window.QRCode){box.textContent='QR 도구를 불러오지 못했어요. 인터넷 연결을 확인해 주세요';return}
   new QRCode(box,{text:url,width:220,height:220,colorDark:'#3d0712',colorLight:'#ffffff',correctLevel:QRCode.CorrectLevel.M});box.dataset.done='1';
 }
+function showSnd(){const on=state.sound!==false;$('snd').textContent=on?'소리 켜짐':'소리 꺼짐';$('snd').setAttribute('aria-pressed',String(on))}
 function renderAll(){
   const ev=(state.event||'').trim();$('evName').textContent=ev||' ';document.title=(ev?ev+' ':'')+'경품 추첨';
   if(document.activeElement!==$('evIn'))$('evIn').value=state.event||'';
   if(document.activeElement!==$('count'))$('count').value=state.count||1;
   if(document.activeElement!==$('qrIn'))$('qrIn').value=state.form||'';
-  showStage();showCounts();showChips();showRounds();showQr();
+  showStage();showCounts();showChips();showRounds();showQr();showSnd();
 }
 
 /* ---------- draw ---------- */
+/* ---------- sound ---------- */
+let ac=null;
+function audio(){
+  if(state.sound===false)return null;
+  try{const A=window.AudioContext||window.webkitAudioContext;if(!A)return null;ac=ac||new A();if(ac.state==='suspended')ac.resume()}catch(e){ac=null}
+  return ac;
+}
+function tone(f,d,type,vol,when){
+  if(!ac||state.sound===false)return;
+  try{const t=ac.currentTime+(when||0),o=ac.createOscillator(),g=ac.createGain();o.type=type||'square';o.frequency.setValueAtTime(f,t);g.gain.setValueAtTime(vol||.05,t);g.gain.exponentialRampToValueAtTime(.0001,t+d);o.connect(g);g.connect(ac.destination);o.start(t);o.stop(t+d+.02)}catch(e){}
+}
+const sfx={
+  tick:()=>tone(1250,.03,'square',.03),
+  drum:()=>tone(85+Math.random()*35,.07,'triangle',.14),
+  count:()=>tone(523,.2,'sine',.22),
+  go:()=>{tone(784,.12,'sine',.2);tone(1047,.3,'sine',.2,.1)},
+  win:()=>{tone(880,.09,'triangle',.18);tone(1319,.35,'triangle',.18,.08)},
+  fanfare:()=>[523,659,784,1047,784,1047].forEach((f,i)=>tone(f,i===5?.7:.16,'triangle',.17,i*.14))
+};
+
+/* ---------- draw ---------- */
+const ORD=['첫','두','세','네','다섯'];
+let slowing=false;
+async function countdown(){
+  const o=$('cd');o.classList.add('on');
+  const show=(t,cls)=>{o.textContent=t;o.className='on';void o.offsetWidth;o.className='on '+cls};
+  for(const n of ['3','2','1']){show(n,'beat');sfx.count();await sleep(reduced?300:900)}
+  show('두근두근','go');sfx.go();await sleep(reduced?250:700);
+  o.className='';
+}
+async function slowStop(slot,p,final,dur){
+  slowing=true;slot.classList.add('focus');
+  const t0=performance.now();
+  for(;;){
+    const pr=(performance.now()-t0)/dur;if(pr>=1)break;
+    slot.textContent=p[rnd(p.length)];sfx.tick();
+    await sleep(45+Math.pow(pr,2.6)*430);
+  }
+  slot.textContent=final;slot.className='slot win';sfx.win();burst(slot);slowing=false;
+}
 async function draw(){
   if(busy)return;
+  audio();
   const p=pool();
   if(!p.length){$('msg').textContent=state.names.length?'모든 참석자가 이미 당첨됐어요':'참석자 명단을 먼저 넣어 주세요';return}
   let k=Math.max(1,parseInt($('count').value,10)||1);
-  $('msg').textContent='';
-  if(k>p.length){$('msg').textContent=`남은 ${p.length}명을 모두 뽑습니다`;k=p.length}
+  if(k>p.length)k=p.length;
   const picks=pick(p,k);
-  busy=true;showCounts();
-  const box=$('slots');box.replaceChildren();sizeSlots(k);
+  busy=true;showCounts();document.body.classList.add('drawing');
+  try{$('stage').scrollIntoView({behavior:reduced?'auto':'smooth',block:'start'})}catch(e){}
   $('roundLabel').textContent=`${state.rounds.length+1}회 추첨`;
-  const slots=picks.map(()=>{const s=el('div','slot spin','…');box.append(s);return s});
+  $('msg').textContent=`${p.length}명 중 ${k}명을 뽑습니다`;
+  const box=$('slots');box.replaceChildren();sizeSlots(k);
+  const slots=picks.map(()=>{const s=el('div','slot spin','?');box.append(s);return s});
+  await countdown();
   const locked=new Set();
-  const iv=setInterval(()=>slots.forEach((s,i)=>{if(!locked.has(i))s.textContent=p[rnd(p.length)]}),reduced?400:70);
-  await sleep(reduced?300:2200);
-  const gap=reduced?0:(k>12?90:k>4?220:420);
-  for(let i=0;i<k;i++){locked.add(i);slots[i].textContent=picks[i];slots[i].className='slot win';await sleep(gap)}
+  const iv=setInterval(()=>{slots.forEach((s,i)=>{if(!locked.has(i))s.textContent=p[rnd(p.length)]});if(!slowing)sfx.drum()},reduced?400:75);
+  await sleep(reduced?200:1600);
+  if(k<=5){
+    const dur=reduced?300:(k===1?4500:k<=3?3200:2200);
+    for(let i=0;i<k;i++){
+      locked.add(i);
+      $('msg').textContent=(k===1?'오늘의 행운의 주인공은':`${ORD[i]} 번째 당첨자는`)+'…';
+      await slowStop(slots[i],p,picks[i],dur);
+      if(i<k-1)await sleep(reduced?0:650);
+    }
+  }else{
+    $('msg').textContent='당첨자를 공개합니다!';
+    await sleep(reduced?0:900);
+    const gap=reduced?0:(k>12?110:240);
+    for(let i=0;i<k;i++){locked.add(i);slots[i].textContent=picks[i];slots[i].className='slot win';sfx.tick();burst(slots[i],14);await sleep(gap)}
+  }
   clearInterval(iv);
-  state.rounds.push({at:Date.now(),w:picks});state.count=k;
+  state.rounds.push({prize:'',at:Date.now(),w:picks});state.count=k;
   busy=false;save();showCounts();showChips();showRounds();
   $('msg').textContent=`축하합니다! ${k}명 당첨`;
-  confetti();
+  sfx.fanfare();confetti();
+  setTimeout(()=>{if(!busy)document.body.classList.remove('drawing')},1800);
 }
 
 /* ---------- confetti ---------- */
-function confetti(){
+let parts=[],raf=0;
+const COLS=['#ffc94d','#ffffff','#ff7a90','#7fd6b0','#ffe39a'];
+function confetti(x,y,n){
   if(reduced)return;
-  const c=$('fx'),x=c.getContext('2d'),W=c.width=innerWidth,H=c.height=innerHeight;
-  const cols=['#ffc94d','#ffffff','#ff7a90','#7fd6b0','#ffe39a'];
-  const ps=Array.from({length:160},()=>({x:W/2+(Math.random()-.5)*W*.3,y:H*.35,vx:(Math.random()-.5)*16,vy:-Math.random()*16-4,r:Math.random()*6+4,c:cols[rnd(cols.length)],a:Math.random()*6,s:(Math.random()-.5)*.3}));
-  const t0=performance.now();
-  (function f(t){
-    x.clearRect(0,0,W,H);
-    for(const p of ps){p.vy+=.45;p.vx*=.99;p.x+=p.vx;p.y+=p.vy;p.a+=p.s;x.save();x.translate(p.x,p.y);x.rotate(p.a);x.fillStyle=p.c;x.fillRect(-p.r/2,-p.r/4,p.r,p.r/2);x.restore()}
-    if(t-t0<3200)requestAnimationFrame(f);else x.clearRect(0,0,W,H);
-  })(t0);
+  const c=$('fx');if(!raf){c.width=innerWidth;c.height=innerHeight}
+  const big=!n;n=n||170;x=x??c.width/2;y=y??c.height*.35;
+  for(let i=0;i<n;i++)parts.push({x:x+(Math.random()-.5)*(big?c.width*.3:30),y,vx:(Math.random()-.5)*(big?16:11),vy:-Math.random()*(big?16:10)-3,r:Math.random()*6+4,c:COLS[rnd(COLS.length)],a:Math.random()*6,s:(Math.random()-.5)*.3,l:0});
+  if(!raf)raf=requestAnimationFrame(stepFx);
 }
+function stepFx(){
+  const c=$('fx'),x=c.getContext('2d');x.clearRect(0,0,c.width,c.height);
+  parts=parts.filter(p=>p.y<c.height+30&&p.l++<240);
+  for(const p of parts){p.vy+=.45;p.vx*=.99;p.x+=p.vx;p.y+=p.vy;p.a+=p.s;x.save();x.translate(p.x,p.y);x.rotate(p.a);x.fillStyle=p.c;x.fillRect(-p.r/2,-p.r/4,p.r,p.r/2);x.restore()}
+  raf=parts.length?requestAnimationFrame(stepFx):0;
+}
+function burst(node,n){const r=node.getBoundingClientRect();confetti(r.left+r.width/2,r.top+r.height/2,n||45)}
 
 /* ---------- confirm dialog ---------- */
 let cfAct=null;
@@ -406,6 +483,7 @@ $('qrBig').addEventListener('click',()=>{
   else big.textContent='아래 "행사 설정" 칸에 설문 링크를 먼저 넣어 주세요';
   $('qrOv').classList.add('on');$('qrClose').focus();
 });
+$('snd').addEventListener('click',()=>{state.sound=state.sound===false;save();showSnd();if(state.sound!==false){audio();sfx.win()}});
 $('qrClose').addEventListener('click',()=>$('qrOv').classList.remove('on'));
 $('full').addEventListener('click',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch(e){$('msg').textContent='전체 화면이 막혀 있어요. 키보드의 F11을 눌러 주세요'}});
 addEventListener('keydown',e=>{
