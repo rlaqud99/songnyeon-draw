@@ -46,7 +46,7 @@ header.m3 #hero{text-shadow:0 0 30px rgba(255,201,77,.45)}
 body.drawing header{opacity:.35;transition:opacity .4s}
 </style>
 <header class="m1">
-  <p class="kicker"><span id="kick">2027 연성대학교 사회복지경영과</span></p>
+  <p class="kicker"><span id="kick">2026 연성대학교 사회복지경영과</span></p>
   <h1 id="hero" aria-label="송년의 밤">송년의 밤</h1>
   <div id="sub">경품 추첨</div>
 </header>
@@ -171,7 +171,7 @@ ol.how{margin:8px 0 0;padding-left:20px;font-size:14px;color:var(--mute)}
     </div>
     <p id="sync" class="mute" style="font-size:13px">이 브라우저에 자동 저장됩니다</p>
     <label class="lab" for="kickIn">제목 윗줄 (학교·학과 등)</label>
-    <input id="kickIn" maxlength="40" placeholder="예: 2027 연성대학교 사회복지경영과">
+    <input id="kickIn" maxlength="40" placeholder="예: 2026 연성대학교 사회복지경영과">
     <label class="lab" for="evIn">행사 이름 (큰 제목)</label>
     <input id="evIn" maxlength="20" placeholder="예: 송년의 밤">
     <label class="lab" for="qrIn">참석 등록 설문 링크</label>
@@ -227,7 +227,7 @@ body.drawing #pin{opacity:0;transform:translateY(20px);pointer-events:none}
 const $=id=>document.getElementById(id);
 const KEY='prize-draw-v1';
 const SAMPLE='김민수 이영희 박지훈 최수진 정우성 강미란 조현우 윤서연 장동건 임하나 한지민 오세훈 서지영 신동엽 권나래 황보람 안재현 송은이 류승범 전소미 홍길동 문채원 배수지 백승호 노유진 하정민 곽도원 성유리 차은수 구본승'.split(' ');
-const fresh=()=>({names:[],rounds:[],count:1,form:'',event:'송년의 밤',kicker:'2027 연성대학교 사회복지경영과',removed:[]});
+const fresh=()=>({names:[],rounds:[],count:1,form:'',event:'송년의 밤',kicker:'2026 연성대학교 사회복지경영과',removed:[]});
 let state=fresh(),busy=false,lastQr='';
 
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -245,6 +245,7 @@ function save(){
 }
 function load(){
   try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&Array.isArray(s.names))state={...fresh(),...s}}catch(e){}
+  if(state.kicker==='2027 연성대학교 사회복지경영과')state.kicker='2026 연성대학교 사회복지경영과';
 }
 
 /* ---------- reading names ---------- */
